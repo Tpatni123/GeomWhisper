@@ -501,6 +501,34 @@ eval_multi_plots <- function(code, extra_vars = list()) {
 }
 
 # ---------- Script splitting for per-plot isolation ----------
+DATA_READER_FUNS <- c("read.csv", "read.csv2", "read.table", "read.delim", "read.delim2",
+                      "read_csv", "read_csv2", "read_tsv", "read_delim", "read_table",
+                      "read_excel", "read_xlsx", "read_xls", "readRDS", "read_rds", "load",
+                      "fread", "vroom", "import", "read_sav", "read_dta", "read_sas",
+                      "read_xpt", "read_parquet", "read_feather", "read.xlsx", "read_ods")
+
+.called_functions <- function(e) {
+  if (!is.call(e)) return(character(0))
+  head <- e[[1]]
+  fns <- if (is.name(head)) {
+    as.character(head)
+  } else if (is.call(head) && length(head) == 3L && as.character(head[[1]])[1] %in% c("::", ":::")) {
+    as.character(head[[3]])
+  } else character(0)
+  args <- as.list(e)[-1]
+  for (i in seq_along(args)) {
+    if (!identical(args[[i]], quote(expr = ))) fns <- c(fns, .called_functions(args[[i]]))
+  }
+  fns
+}
+
+.data_text_values <- function(objs) {
+  dfs <- Filter(is.data.frame, objs)
+  unique(unlist(lapply(dfs, function(df) {
+    lapply(df, function(col) if (is.character(col) || is.factor(col)) as.character(col))
+  }), use.names = FALSE))
+}
+
 # Splits a multi-plot script into a shared preamble + individual plot blocks.
 # Returns list(preamble = "...", plot_codes = list(name1 = "...", name2 = "..."))
 # Single-plot scripts return NULL (caller should not use isolation).
@@ -526,6 +554,7 @@ split_script <- function(code, extra_vars = list()) {
   expr_groups        <- character(length(exprs))   # "preamble" or plot name
   known_plots        <- character(0)
   plot_dep_snapshots <- list()                      # per-plot preamble value snapshots
+  data_derived       <- character(0)                # variables whose values come from user data
 
   for (i in seq_along(exprs)) {
     pre_vars <- ls(envir = env)
@@ -540,6 +569,18 @@ split_script <- function(code, extra_vars = list()) {
     post_vars <- ls(envir = env)
     post_gg   <- Filter(function(nm) is_renderable_gg(get(nm, envir = env)), post_vars)
     new_gg    <- setdiff(post_gg, pre_gg)
+
+    if (any(all.names(exprs[[i]]) %in% c(names(extra_vars), data_derived)) ||
+        any(.called_functions(exprs[[i]]) %in% DATA_READER_FUNS)) {
+      targets <- setdiff(post_vars, pre_vars)
+      e <- exprs[[i]]
+      if (is.call(e) && as.character(e[[1]])[1] %in% c("<-", "=", "<<-")) {
+        lhs <- e[[2]]
+        while (is.call(lhs) && length(lhs) > 1) lhs <- lhs[[2]]
+        if (is.name(lhs)) targets <- c(targets, as.character(lhs))
+      }
+      data_derived <- union(data_derived, targets)
+    }
 
     # Also detect re-assignment to an existing plot var (e.g. p <- p + geom_...)
     # Check if expression is an assignment to a known plot var
@@ -567,6 +608,11 @@ split_script <- function(code, extra_vars = list()) {
         ),
         .snap_nms
       )
+      attr(plot_dep_snapshots[[plot_name]], "data_derived") <- data_derived
+      attr(plot_dep_snapshots[[plot_name]], "data_values") <- .data_text_values(c(
+        extra_vars,
+        lapply(intersect(data_derived, pre_vars), get, envir = env)
+      ))
     } else if (!is.null(assigned_to) && assigned_to %in% known_plots) {
       # Re-assignment to existing plot var (e.g. p <- p + theme(...))
       expr_groups[i] <- assigned_to
@@ -613,29 +659,25 @@ split_script <- function(code, extra_vars = list()) {
 }
 
 # ---------- Preamble dependency extraction ----------
-# Compact structural summary of a data.frame — no raw rows.
+# Individual data values are never shared with the model, only structure and counts.
 .format_dep_df <- function(nm, df) {
-  nc   <- ncol(df)
-  nr   <- nrow(df)
-  cols <- vapply(seq_len(nc), function(j) {
-    col <- df[[j]]
-    cn  <- names(df)[j]
-    cl  <- class(col)[1]
-    desc <- if (is.numeric(col)) {
-      rng <- range(col, na.rm = TRUE)
-      paste0("<", cl, " [", round(rng[1], 2), ", ", round(rng[2], 2), "]>")
-    } else if (is.factor(col) || is.character(col)) {
-      lvls    <- if (is.factor(col)) levels(col) else unique(col)
-      preview <- paste(head(lvls, 10L), collapse = ", ")
-      suffix  <- if (length(lvls) > 10L) ", ..." else ""
-      paste0("<", cl, ": ", preview, suffix, ">")
-    } else {
-      paste0("<", cl, ">")
-    }
-    paste0("  ", cn, " ", desc)
+  desc <- vapply(df, function(col) {
+    cl <- class(col)[1]
+    if (is.factor(col)) paste0(cl, ", ", nlevels(col), " levels")
+    else if (is.character(col)) paste0(cl, ", ", length(unique(col)), " distinct values")
+    else cl
   }, character(1L))
-  paste0("# ", nm, ": data.frame [", nr, " rows x ", nc, " cols]\n",
-         "# Columns:\n", paste(cols, collapse = "\n"))
+  paste0("# ", nm, ": data.frame [", nrow(df), " rows x ", ncol(df), " cols] (values not shared)\n",
+         "# Columns:\n", paste0("  ", names(df), " <", desc, ">", collapse = "\n"))
+}
+
+# TRUE when a value computed from the data would reveal individual data values.
+.reveals_data_values <- function(val, data_values) {
+  flat <- tryCatch(unlist(val, use.names = FALSE), error = function(e) NULL)
+  if (is.null(flat) || !is.atomic(flat) || inherits(flat, c("Date", "POSIXt"))) return(TRUE)
+  if (!is.character(flat) && !is.factor(flat) && length(flat) > 10L) return(TRUE)
+  texts <- c(if (is.character(flat) || is.factor(flat)) as.character(flat), names(val))
+  any(texts %in% data_values)
 }
 
 # Extracts serialised preamble dep context for the active plot's LLM system prompt.
@@ -649,6 +691,8 @@ extract_preamble_deps <- function(plot_code, dep_context,
   if (is.null(plot_code)   || nchar(trimws(plot_code)) == 0) return(NULL)
 
   all_var_names <- names(dep_context)
+  data_derived  <- attr(dep_context, "data_derived") %||% character(0)
+  data_values   <- attr(dep_context, "data_values") %||% character(0)
 
   # Strip comment-only lines before scanning to avoid false matches in comments
   # or banner strings that happen to contain a helper's name.
@@ -673,6 +717,9 @@ extract_preamble_deps <- function(plot_code, dep_context,
       if (is.function(val)) {
         body_text <- paste(deparse(val, control = NULL), collapse = "\n")
         return(paste0(nm, " <- ", body_text))
+      }
+      if (nm %in% data_derived && .reveals_data_values(val, data_values)) {
+        return(paste0("# ", nm, ": ", class(val)[1], " derived from the data (values not shared)"))
       }
       if (is.environment(val) ||
           inherits(val, "gg") || inherits(val, "ggplot") ||
@@ -730,6 +777,7 @@ extract_preamble_deps <- function(plot_code, dep_context,
   paste0(
     "## Plot Setup Variables (read-only context)\n",
     "These variables are defined in the shared preamble and referenced by this plot's code.\n",
+    "Individual data values are not shared: data frames list column names, types, row counts, and numbers of categories.\n",
     "Do NOT redefine or include them in your update_plot() response — ",
     "only return the modified active plot block.\n\n",
     body

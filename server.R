@@ -341,7 +341,7 @@ server <- function(input, output, session) {
     div(
       class = "web-search-help",
       tags$i(class = "fa-solid fa-shield-halved"),
-      " When checked, provider search queries may use the current chat, plot code, column names, sample values, numeric ranges, and errors."
+      " When checked, provider search queries may use the current chat, plot code, column names, and errors. Individual data values are never sent."
     )
   })
 

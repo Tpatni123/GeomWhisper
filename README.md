@@ -110,9 +110,11 @@ external AI service unless that use is approved for your environment.
 
    Web search uses the full context already available to the selected model.
    Provider-generated queries may therefore include conversation text, plot
-   code, column names, sample category values, numeric ranges, dependency
-   values, and error messages. It does not add raw-row extraction beyond the
-   app's existing model context. Search may incur provider-specific charges.
+   code, column names and types, row counts and numbers of categories, helper
+   values from setup code (including counts and colour lists computed from the
+   data), and error messages. Individual data values are never sent: not rows,
+   ranges of data columns, or category values. Search may incur
+   provider-specific charges.
 
 2. Press the **Space bar** to start or stop voice input. When recognition
      finishes, the transcript is sent to chat automatically. Voice controls work

@@ -310,4 +310,44 @@ assert_true(grepl("Statistical change detected in figure `p2`",
                   format_statistical_note("Layers: point → line", "p2"), fixed = TRUE),
             "Multi-plot notes should name the figure")
 
+cat("Checking that data values are never shared with the model...\n")
+csv_path <- tempfile(fileext = ".csv")
+utils::write.csv(data.frame(site = c("Leeds", "York"), dose = c(5, 10)), csv_path, row.names = FALSE)
+blind_data <- data.frame(patient_id = c("P-001", "P-002", "P-003"), age = c(34, 51, 67),
+                         arm = factor(c("Placebo", "Drug", "Drug")))
+blind_code <- paste(
+  "library(ggplot2)",
+  "dm <- subset(user_data, age > 30)",
+  "dm2 <- dm[dm$age > 40, ]",
+  "ids <- unique(user_data$patient_id)",
+  sprintf("sites <- read.csv('%s')", gsub("\\\\", "/", csv_path)),
+  "my_cols <- c('red', 'blue')",
+  "ready_cols <- c('navy', 'gold')",
+  "n_drug <- sum(user_data$arm == 'Drug')",
+  "strip_cols <- rep(c('#9ECAE1', '#FDAE6B'), c(n_drug, 1))",
+  "arm_cols <- c('green', 'grey')",
+  "arm_cols[1] <- as.character(user_data$arm[1])",
+  "cars <- subset(mtcars, cyl > 4)",
+  "p1 <- ggplot(dm2, aes(age, fill = arm)) + geom_histogram() + scale_fill_manual(values = arm_cols) + labs(caption = paste(ids, collapse = ',')) + geom_point(data = sites, aes(dose, dose), colour = my_cols[1]) + geom_point(data = cars, aes(wt, mpg), colour = ready_cols[1]) + theme(strip.background = element_rect(fill = strip_cols[1])) + labs(subtitle = n_drug)",
+  "p2 <- ggplot(dm, aes(arm)) + geom_bar()",
+  sep = "\n"
+)
+blind_split <- split_script(blind_code, extra_vars = list(user_data = blind_data))
+blind_text <- extract_preamble_deps(blind_split$plot_codes[["p1"]], blind_split$plot_dep_contexts[["p1"]])
+for (leaked in c("P-001", "34", "67", "Placebo", "Leeds", "10.4", "green")) {
+  assert_true(!grepl(leaked, blind_text, fixed = TRUE),
+              paste0("Data value '", leaked, "' must not be shared with the model"))
+}
+for (expected in c("# dm2: data.frame [2 rows x 3 cols] (values not shared)",
+                   "age <numeric>", "arm <factor, 2 levels>", "patient_id <character, 2 distinct values>",
+                   "site <character, 2 distinct values>", "mpg <numeric>",
+                   "# ids: character derived from the data (values not shared)",
+                   "# arm_cols: character derived from the data (values not shared)",
+                   "my_cols <- c(\"red\", \"blue\")", "ready_cols <- c(\"navy\", \"gold\")",
+                   "n_drug <- 2\n", "strip_cols <- c(\"#9ECAE1\", \"#9ECAE1\", \"#FDAE6B\")")) {
+  assert_true(grepl(expected, blind_text, fixed = TRUE),
+              paste0("Expected model context to include: ", expected))
+}
+unlink(csv_path)
+
 cat("\nAll offline smoke checks passed.\n")
