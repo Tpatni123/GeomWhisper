@@ -805,9 +805,7 @@ CONV_BASE_PROMPT <- paste0(
   "CRITICAL: Do NOT include any R code, variable names, or function names (such as plot.title, element_text, or hjust) in your descriptions.\n",
   "If a journal/style skill is active, add one line noting whether the changes comply.\n",
   "The tool result contains a CODE DIFF. Use it to ensure your bullet list is complete and accurate — do NOT repeat raw diff lines.\n",
-  "ONLY if you detect a statistical change (geom type, aes() variables, stat/method/formula arguments,\n",
-  "data filters or transformations), add ONE bullet: '⚠️ STATISTICAL CHANGE: <brief description>'.\n",
-  "If no statistical change, omit the statistical change bullet entirely.\n",
+  "Do NOT add a statistical-change bullet; the app detects statistical changes from the code and reports them to the user itself.\n",
   "For general ggplot2 / R questions, just answer conversationally — no tool call required.\n",
   "Never claim to have searched the web unless a web-search tool ran in this request.\n",
   "If the tool returns a code error, acknowledge it and try again with corrected code.\n",
@@ -1070,6 +1068,194 @@ lcs_diff <- function(old_lines, new_lines) {
     }
   }
   if (k == 0L) "(no differences)" else paste(rev(buf[seq_len(k)]), collapse = "\n")
+}
+
+# ---------- Deterministic statistical-change detection ----------
+LAYER_STAT_ARGS <- c("stat", "geom", "method", "formula", "method.args", "fun", "fun.y",
+                     "fun.data", "fun.min", "fun.max", "fun.args", "span", "level", "se",
+                     "bins", "binwidth", "breaks", "bw", "adjust", "kernel", "quantiles",
+                     "position")
+DATA_STEP_FUNS <- c("filter", "subset", "mutate", "transform", "within", "summarise",
+                    "summarize", "group_by", "ungroup", "count", "tally", "aggregate",
+                    "slice", "slice_head", "slice_tail", "slice_sample", "slice_min",
+                    "slice_max", "sample_n", "sample_frac", "head", "tail", "distinct",
+                    "drop_na", "na.omit", "pivot_longer", "pivot_wider", "melt", "merge",
+                    "left_join", "right_join", "inner_join", "full_join", "semi_join",
+                    "anti_join", "bind_rows", "rbind")
+AES_SYNONYMS <- c(color = "colour", col = "colour", fg = "colour", bg = "fill",
+                  pch = "shape", cex = "size", lty = "linetype", lwd = "linewidth")
+
+.call_fn_name <- function(x) {
+  f <- x[[1]]
+  if (is.name(f)) return(as.character(f))
+  if (is.call(f) && length(f) == 3L && is.name(f[[1]]) &&
+      as.character(f[[1]]) %in% c("::", ":::")) return(as.character(f[[3]]))
+  ""
+}
+
+.code_text <- function(x) {
+  gsub("\\s+", " ", paste(deparse(x, width.cutoff = 500L), collapse = " "))
+}
+
+statistical_facts <- function(code) {
+  exprs <- tryCatch(parse(text = code, keep.source = FALSE), error = function(e) NULL)
+  if (is.null(exprs)) return(NULL)
+
+  is_plot_assignment <- function(e) {
+    is.call(e) && .call_fn_name(e) %in% c("<-", "=") && is.name(e[[2]]) &&
+      "ggplot" %in% all.names(e[[3]])
+  }
+  owners <- unique(vapply(Filter(is_plot_assignment, as.list(exprs)),
+                          function(e) as.character(e[[2]]), character(1)))
+  multi_plot <- length(owners) > 1L
+
+  layers <- character(); layer_ctx <- character(); steps <- character()
+  keyed <- character(); key_ctx <- character(); seen <- integer()
+  set_key <- function(ctx, what, value) {
+    key <- paste0(ctx, ": ", what)
+    keyed[[key]] <<- value
+    key_ctx[[key]] <<- ctx
+  }
+
+  walk <- function(x, ctx, owner) {
+    if (!is.call(x)) return(invisible())
+    fn <- .call_fn_name(x)
+    args <- as.list(x)[-1]
+    nms <- names(args) %||% rep("", length(args))
+    skip <- integer()
+
+    if (fn %in% c("<-", "=", "<<-") && length(args) == 2L) {
+      lhs <- args[[1]]
+      if (is.call(lhs) && .call_fn_name(lhs) %in% c("$", "[", "[[")) {
+        steps <<- c(steps, paste("Data step:", .code_text(x)))
+        return(invisible())
+      }
+      if (is.name(lhs) && multi_plot && as.character(lhs) %in% owners) {
+        owner <- paste0(as.character(lhs), " ")
+        ctx <- paste0(owner, "plot")
+      }
+    }
+
+    if (fn %in% DATA_STEP_FUNS || (fn == "[" && length(args) >= 3L)) {
+      steps <<- c(steps, paste("Data step:", .code_text(x)))
+      return(invisible())
+    }
+
+    if (grepl("^scale_", fn) || fn %in% c("xlim", "ylim", "lims", "coord_trans")) {
+      if (grepl("_(log10|log2|sqrt)$", fn) || fn %in% c("xlim", "ylim", "lims", "coord_trans")) {
+        steps <<- c(steps, paste("Scale:", .code_text(x)))
+      } else {
+        for (i in which(nms %in% c("trans", "transform", "limits"))) {
+          steps <<- c(steps, paste0("Scale: ", fn, "(", nms[i], " = ", .code_text(args[[i]]), ")"))
+        }
+      }
+      return(invisible())
+    }
+
+    if (fn == "aes") {
+      positional <- c("x", "y")
+      k <- 0L
+      for (i in seq_along(args)) {
+        if (identical(args[[i]], quote(expr = ))) next
+        aes_name <- nms[i]
+        if (!nzchar(aes_name)) {
+          k <- k + 1L
+          aes_name <- if (k <= length(positional)) positional[k] else paste0("arg", k)
+        }
+        if (aes_name %in% names(AES_SYNONYMS)) aes_name <- AES_SYNONYMS[[aes_name]]
+        set_key(ctx, paste(aes_name, "mapping"), .code_text(args[[i]]))
+      }
+      return(invisible())
+    }
+
+    if (fn == "ggplot") {
+      ctx <- paste0(owner, "plot")
+      data_i <- which(nms == "data")
+      if (!length(data_i)) {
+        unnamed <- which(!nzchar(nms))
+        if (length(unnamed) && !(is.call(args[[unnamed[1]]]) &&
+                                 .call_fn_name(args[[unnamed[1]]]) == "aes")) data_i <- unnamed[1]
+      }
+      for (i in data_i) set_key(ctx, "data", .code_text(args[[i]]))
+      skip <- data_i
+    } else if (grepl("^(geom|stat)_", fn)) {
+      count_key <- paste0(owner, fn)
+      seen[[count_key]] <<- (if (is.na(seen[count_key])) 0L else seen[[count_key]]) + 1L
+      label <- if (startsWith(fn, "geom_")) sub("^geom_", "", fn) else paste("stat", sub("^stat_", "", fn))
+      if (seen[[count_key]] > 1L) label <- paste0(label, " #", seen[[count_key]])
+      ctx <- paste0(owner, label, " layer")
+      layers <<- c(layers, paste0(owner, label))
+      layer_ctx <<- c(layer_ctx, ctx)
+      for (i in which(nms %in% c(LAYER_STAT_ARGS, "data"))) {
+        set_key(ctx, nms[i], .code_text(args[[i]]))
+      }
+      skip <- which(nms == "data")
+    }
+
+    for (i in setdiff(seq_along(args), skip)) {
+      if (identical(args[[i]], quote(expr = ))) next
+      walk(args[[i]], ctx, owner)
+    }
+    invisible()
+  }
+
+  for (e in exprs) walk(e, "plot", "")
+  list(layers = layers, layer_ctx = layer_ctx, steps = steps, keyed = keyed, key_ctx = key_ctx)
+}
+
+# Lines describing statistically meaningful differences between two scripts.
+statistical_changes <- function(old_code, new_code) {
+  old <- statistical_facts(old_code)
+  new <- statistical_facts(new_code)
+  if (is.null(old) || is.null(new)) return(character())
+
+  remove_matches <- function(a, b) {
+    for (item in b) { i <- match(item, a); if (!is.na(i)) a <- a[-i] }
+    a
+  }
+  listed <- function(x) if (length(x)) paste(x, collapse = ", ") else "none"
+
+  out <- character()
+  if (!identical(old$layers, new$layers)) {
+    out <- c(out, paste0("Layers: ", listed(old$layers), " → ", listed(new$layers)))
+  }
+  shared_layers <- intersect(old$layer_ctx, new$layer_ctx)
+  added_layers  <- setdiff(new$layer_ctx, old$layer_ctx)
+  for (key in union(names(old$keyed), names(new$keyed))) {
+    ctx <- if (key %in% names(old$key_ctx)) old$key_ctx[[key]] else new$key_ctx[[key]]
+    if (ctx %in% added_layers) {
+      out <- c(out, paste0(key, " = ", new$keyed[[key]]))
+      next
+    }
+    if (endsWith(ctx, " layer") && !(ctx %in% shared_layers)) next
+    before <- if (key %in% names(old$keyed)) old$keyed[[key]] else NA_character_
+    after  <- if (key %in% names(new$keyed)) new$keyed[[key]] else NA_character_
+    if (identical(before, after)) next
+    out <- c(out, if (is.na(before)) {
+      paste0(key, " added (", after, ")")
+    } else if (is.na(after)) {
+      paste0(key, " removed (was ", before, ")")
+    } else {
+      paste0(key, ": ", before, " → ", after)
+    })
+  }
+  removed_steps <- remove_matches(old$steps, new$steps)
+  added_steps   <- remove_matches(new$steps, old$steps)
+  if (length(removed_steps)) out <- c(out, paste0("Removed — ", removed_steps))
+  if (length(added_steps))   out <- c(out, paste0("Added — ", added_steps))
+  unique(out)
+}
+
+format_statistical_note <- function(changes, figure = NULL) {
+  if (!length(changes)) return(NULL)
+  # Code spans render their contents literally, so only backticks need removing.
+  safe <- gsub("`", "'", changes, fixed = TRUE)
+  where <- if (length(figure) && nzchar(figure)) paste0(" in figure `", gsub("`", "'", figure, fixed = TRUE), "`") else ""
+  paste0(
+    "⚠️ **Statistical change detected", where, "** — checked by the app from the code, not by the AI:\n\n",
+    paste0("- `", safe, "`", collapse = "\n"),
+    "\n\nIf you didn't ask for this, press **Undo last change** (←) above the plot."
+  )
 }
 
 # ---------- Export a ggplot to a temp file ----------

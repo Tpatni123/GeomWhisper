@@ -82,6 +82,9 @@ server <- function(input, output, session) {
   plot_render_count <- reactiveVal(0L)
   # Render count at the latest chat plot update; the warning note waits for a later render.
   warning_note_after <- reactiveVal(NULL)
+  # Statistical changes detected during the current chat request; shown when it finishes.
+  pending_stat_changes <- character()
+  pending_stat_figure  <- NULL
 
   # ====== Tool: update the ggplot from inside the LLM response ======
   #
@@ -188,14 +191,15 @@ server <- function(input, output, session) {
         strsplit(trimws(old_plot_code %||% ""), "\n")[[1]],
         strsplit(trimws(code),                  "\n")[[1]]
       )
+      pending_stat_changes <<- unique(c(pending_stat_changes,
+                                        statistical_changes(old_plot_code %||% "", code)))
+      if (is_isolated) pending_stat_figure <<- active_plot_name
 
       paste0(
         "Plot updated successfully.\n\n",
         "CODE DIFF (- removed, + added):\n", diff_text, "\n\n",
-        "Silently analyze this diff. ",
-        "ONLY if you detect a statistical change (geom type, aes() variables, stat/method/formula arguments, ",
-        "data filters or transformations) include ONE line: ⚠️ STATISTICAL CHANGE: <brief description>. ",
-        "If no statistical change, do not mention the diff at all."
+        "Use this diff only to make your change list complete. ",
+        "Do not add a statistical-change bullet; the app checks for statistical changes and reports them to the user."
       )
     } else {
       msg <- paste0("Code error: ", result$error, " — please provide corrected code.")
@@ -709,6 +713,8 @@ server <- function(input, output, session) {
     }
 
     set_request_controls_busy(TRUE)
+    pending_stat_changes <<- character()
+    pending_stat_figure  <<- NULL
     request_promise <- tryCatch({
       update_plot_tool <- create_update_plot_tool(guarded_update_plot)
       chat$set_tools(build_request_tools(provider, update_plot_tool, effective_search))
@@ -741,6 +747,10 @@ server <- function(input, output, session) {
       NULL
     })
     promises::finally(handled, function() {
+      note <- format_statistical_note(pending_stat_changes, pending_stat_figure)
+      pending_stat_changes <<- character()
+      pending_stat_figure  <<- NULL
+      if (!is.null(note)) chat_append_message("chat", list(role = "assistant", content = note), chunk = FALSE)
       set_request_controls_busy(FALSE)
     })
     invisible(TRUE)
