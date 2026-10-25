@@ -14,13 +14,22 @@ jobs:
 
       - name: Set up R
         uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '4.5.3'
 
+      # Same pinned snapshot and private library the desktop launchers use.
       - name: Install app dependencies
         shell: pwsh
-        run: |
-          Rscript -e "pkgs <- c('shiny','ggplot2','shinyjs','jsonlite','bslib','ellmer','coro','promises','readxl','magick','shinychat'); install.packages(pkgs, repos = c('https://cloud.r-project.org','https://cran.rstudio.com','https://posit.r-universe.dev'))"
+        run: Rscript --vanilla install_deps.R
 
       - name: Run offline smoke test
         shell: pwsh
-        run: |
-          Rscript tests/offline_smoke.R
+        run: Rscript --vanilla -e "source('install_deps.R'); invisible(use_geomwhisper_library()); source('tests/offline_smoke.R')"
+
+      - name: Run narration smoke test
+        shell: pwsh
+        run: Rscript --vanilla -e "source('install_deps.R'); invisible(use_geomwhisper_library()); source('tests/tts_smoke.R')"
+
+      - name: Run browser speech test
+        shell: pwsh
+        run: node tests/speech_smoke.js
