@@ -9,6 +9,7 @@
 # Installing here cannot work: this Shiny session already holds rlang and other
 # package DLLs open, so upgrades must run from the launchers via install_deps.R.
 source("install_deps.R")
+source("tts.R")
 local({
   installed <- utils::installed.packages(noCache = TRUE)
   need <- packages_to_install(installed, installed)
@@ -20,7 +21,9 @@ local({
       call. = FALSE
     )
   }
-  for (pkg in GEOMWHISPER_PACKAGES) library(pkg, character.only = TRUE)
+  for (pkg in setdiff(GEOMWHISPER_PACKAGES, c("commonmark", "xml2", "S7"))) {
+    library(pkg, character.only = TRUE)
+  }
 })
 
 # Set upload size limit (50MB) to prevent silent failures with large CSV/XLSX files

@@ -4,7 +4,8 @@
 # Sourcing this file only defines the package list and helpers; running it installs.
 
 GEOMWHISPER_PACKAGES <- c("shiny", "ggplot2", "shinyjs", "jsonlite", "bslib",
-                          "ellmer", "coro", "promises", "readxl", "magick", "shinychat")
+                          "ellmer", "coro", "promises", "readxl", "magick", "shinychat",
+                          "commonmark", "xml2", "S7")
 GEOMWHISPER_MINIMUM_VERSIONS <- c(ellmer = "0.5.0", shinychat = "0.5.0")
 
 # Package versions are pinned exactly to CRAN as of this date and tested with R 4.5.3;

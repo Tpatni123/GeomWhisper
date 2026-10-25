@@ -10,6 +10,99 @@ $(document).on("shiny:connected", function () {
 
   console.log("[speech.js] Shiny connected, initializing...");
 
+  var narrationSynth = window.speechSynthesis;
+  var narrationVersion = 0;
+  var narrationListening = false;
+  var narrationUtterance = null;
+  var pendingNarration = null;
+  var voiceTimer = null;
+
+  function narrationStatus(status) {
+    Shiny.setInputValue("tts_playback", { status: status, timestamp: Date.now() }, { priority: "event" });
+  }
+
+  function stopNarration() {
+    narrationVersion += 1;
+    clearTimeout(voiceTimer);
+    pendingNarration = null;
+    narrationUtterance = null;
+    if (narrationSynth) narrationSynth.cancel();
+  }
+
+  function voiceOutputEnabled() {
+    var enabled = document.getElementById("tts_enabled");
+    return enabled && enabled.checked && !narrationListening;
+  }
+
+  function speakPendingNarration() {
+    if (!pendingNarration || !voiceOutputEnabled() || !narrationSynth) return;
+    var voices = narrationSynth.getVoices().filter(function (voice) {
+      return voice.localService === true && /^en(?:[-_]|$)/i.test(voice.lang);
+    });
+    if (!voices.length) return;
+    var voice = voices.find(function (candidate) { return candidate.default; }) ||
+      voices.find(function (candidate) { return /^en-US$/i.test(candidate.lang); }) || voices[0];
+    var text = pendingNarration.text;
+    var version = pendingNarration.version;
+    pendingNarration = null;
+    clearTimeout(voiceTimer);
+    function speakNext() {
+      if (version !== narrationVersion || !voiceOutputEnabled()) return;
+      if (!text.length) {
+        narrationUtterance = null;
+        narrationStatus("ended");
+        return;
+      }
+      var boundary = text.length > 180 ? text.lastIndexOf(" ", 180) : text.length;
+      if (boundary <= 0) boundary = Math.min(180, text.length);
+      narrationUtterance = new window.SpeechSynthesisUtterance(text.slice(0, boundary));
+      text = text.slice(boundary).trim();
+      narrationUtterance.voice = voice;
+      narrationUtterance.lang = voice.lang;
+      narrationUtterance.rate = 1;
+      narrationUtterance.pitch = 1;
+      narrationUtterance.volume = 0.8;
+      narrationUtterance.onstart = function () {
+        if (version === narrationVersion) narrationStatus("playing");
+      };
+      narrationUtterance.onend = speakNext;
+      narrationUtterance.onerror = function (event) {
+        if (version === narrationVersion) {
+          stopNarration();
+          narrationStatus(event.error === "not-allowed" ? "blocked" : "error");
+        }
+      };
+      try { narrationSynth.speak(narrationUtterance); }
+      catch (_) { stopNarration(); narrationStatus("error"); }
+    }
+    speakNext();
+  }
+
+  if (narrationSynth) narrationSynth.addEventListener("voiceschanged", speakPendingNarration);
+  Shiny.addCustomMessageHandler("narration_cancel", function (_) { stopNarration(); });
+  Shiny.addCustomMessageHandler("narration_speak", function (message) {
+    if (!voiceOutputEnabled()) return;
+    stopNarration();
+    if (!narrationSynth || !window.SpeechSynthesisUtterance) {
+      narrationStatus("unsupported");
+      return;
+    }
+    if (typeof message.text !== "string" || !message.text.trim()) return;
+    pendingNarration = { text: message.text.trim(), version: narrationVersion };
+    voiceTimer = setTimeout(function () {
+      if (pendingNarration) {
+        pendingNarration = null;
+        narrationStatus("no-local-voice");
+      }
+    }, 3000);
+    speakPendingNarration();
+  });
+  $(document).on("change", "#tts_enabled", function () {
+    if (!this.checked) stopNarration();
+    else if (narrationSynth) narrationSynth.getVoices();
+  });
+  $(document).on("shiny:disconnected", stopNarration);
+
   // ====== Custom message handlers ======
 
   Shiny.addCustomMessageHandler("update_journal_instructions", function (content) {
@@ -121,6 +214,9 @@ $(document).on("shiny:connected", function () {
     rec.maxAlternatives = 1;
 
     rec.onstart = function () {
+      stopNarration();
+      narrationListening = true;
+      Shiny.setInputValue("tts_microphone", Date.now(), { priority: "event" });
       console.log("[speech.js] Recognition started");
       isListening     = true;
       finalTranscript = "";
@@ -140,6 +236,7 @@ $(document).on("shiny:connected", function () {
     };
 
     rec.onend = function () {
+      narrationListening = false;
       console.log("[speech.js] Recognition ended. Final:", finalTranscript);
       isListening = false;
       setHintState(false);
@@ -154,6 +251,7 @@ $(document).on("shiny:connected", function () {
     };
 
     rec.onerror = function (event) {
+      narrationListening = false;
       console.error("[speech.js] Recognition error:", event.error);
       isListening = false;
       setHintState(false);
@@ -175,12 +273,18 @@ $(document).on("shiny:connected", function () {
       console.log("[speech.js] Stopping recognition\u2026");
       recognition.stop();
     } else {
+      stopNarration();
+      narrationListening = true;
+      Shiny.setInputValue("tts_microphone", Date.now(), { priority: "event" });
       console.log("[speech.js] Starting recognition\u2026");
       finalTranscript = "";
       recognition = createRecognition();
-      if (!recognition) return;
+      if (!recognition) { narrationListening = false; return; }
       try { recognition.start(); }
-      catch (err) { showStatus("\u26A0\uFE0F Could not start recognition. Try again.", 3000); }
+      catch (err) {
+        narrationListening = false;
+        showStatus("\u26A0\uFE0F Could not start recognition. Try again.", 3000);
+      }
     }
   }
 
@@ -203,7 +307,7 @@ $(document).on("shiny:connected", function () {
 
   // ====== Programmatic control from Shiny ======
   Shiny.addCustomMessageHandler("start_listening", function (_) {
-    if (!isListening) try { recognition.start(); } catch (_) { /* ignore */ }
+    if (!isListening) toggleRecognition();
   });
   Shiny.addCustomMessageHandler("stop_listening", function (_) {
     if (isListening) recognition.stop();

@@ -86,6 +86,33 @@ server <- function(input, output, session) {
   pending_stat_changes <- character()
   pending_stat_figure  <- NULL
 
+  tts_status <- function(message) showNotification(message, type = "warning", duration = 8)
+  narrator <- new_browser_narrator(session)
+  narration_context <- NULL
+  observeEvent(input$tts_enabled, {
+    if (!isTRUE(input$tts_enabled)) narrator$cancel()
+  })
+  observeEvent(input$tts_playback, {
+    if (isTRUE(isolate(input$tts_enabled))) {
+      if (input$tts_playback$status %in% c("blocked", "error")) {
+        tts_status("Voice output unavailable. Re-enable Voice output and try again.")
+      } else if (identical(input$tts_playback$status, "no-local-voice")) {
+        tts_status("No local English voice is available. Install an English speech voice in your OS settings, or try another browser.")
+      } else if (identical(input$tts_playback$status, "unsupported")) {
+        tts_status("This browser does not support speech output. Try Chrome or Edge.")
+      }
+    }
+  })
+  observeEvent(input$tts_microphone, {
+    narrator$cancel()
+  }, ignoreInit = TRUE)
+  observeEvent(list(rv$current_code, rv$active_plot_name, chat_generation()), {
+    context <- list(rv$current_code, rv$active_plot_name, chat_generation())
+    if (!identical(context, narration_context)) {
+      narrator$cancel()
+    }
+  }, ignoreInit = TRUE)
+
   # ====== Tool: update the ggplot from inside the LLM response ======
   #
   # Called by ellmer automatically when the LLM emits a tool-use block.
@@ -702,6 +729,11 @@ server <- function(input, output, session) {
     effective_search <- isTRUE(search_intent()) && web_search_supported(provider)
     expected_generation <- chat_generation()
     expected_plot <- isolate(rv$active_plot_name)
+    updated <- FALSE
+    request_failed <- FALSE
+    updated_code <- NULL
+    updated_plot <- NULL
+    narrator$cancel()
 
     guarded_update_plot <- function(code) {
       if (!identical(isolate(chat_obj()), chat) ||
@@ -709,7 +741,13 @@ server <- function(input, output, session) {
           !identical(isolate(rv$active_plot_name), expected_plot)) {
         return("Plot update rejected because the active plot or conversation changed. Please try again.")
       }
-      update_plot_fn(code)
+      result <- update_plot_fn(code)
+      updated <<- startsWith(result, "Plot updated successfully.")
+      if (updated) {
+        updated_code <<- isolate(rv$current_code)
+        updated_plot <<- isolate(rv$active_plot_name)
+      }
+      result
     }
 
     set_request_controls_busy(TRUE)
@@ -743,6 +781,7 @@ server <- function(input, output, session) {
     if (is.null(request_promise)) return(invisible(FALSE))
 
     handled <- promises::catch(request_promise, function(error) {
+      request_failed <<- TRUE
       display_chat_error(error)
       NULL
     })
@@ -752,6 +791,19 @@ server <- function(input, output, session) {
       pending_stat_figure  <<- NULL
       if (!is.null(note)) chat_append_message("chat", list(role = "assistant", content = note), chunk = FALSE)
       set_request_controls_busy(FALSE)
+      if (updated && !request_failed && isTRUE(isolate(input$tts_enabled)) &&
+          identical(isolate(chat_obj()), chat) &&
+          identical(isolate(chat_generation()), expected_generation) &&
+          identical(isolate(rv$current_code), updated_code) &&
+          identical(isolate(rv$active_plot_name), updated_plot)) {
+        tryCatch({
+          text <- last_assistant_text(chat$get_turns())
+          if (!nzchar(text)) text <- "Plot updated."
+          narration <- narration_text(text, note)
+          narration_context <<- list(updated_code, updated_plot, expected_generation)
+          narrator$speak(narration)
+        }, error = function(error) tts_status("Narration unavailable. Plot editing is still available."))
+      }
     })
     invisible(TRUE)
   }
