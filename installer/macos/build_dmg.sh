@@ -6,8 +6,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 DIST_DIR="${GEOMWHISPER_DIST_DIR:-$SCRIPT_DIR/dist}"
 APP="$DIST_DIR/GeomWhisper.app"
-DMG="$DIST_DIR/GeomWhisper-macOS-1.0.1.dmg"
-ZIP="$DIST_DIR/GeomWhisper-macOS-1.0.1.zip"
+DMG="$DIST_DIR/GeomWhisper-macOS-1.0.3.dmg"
+ZIP="$DIST_DIR/GeomWhisper-macOS-1.0.3.zip"
 CHECKSUMS="$DIST_DIR/SHA256SUMS.txt"
 
 if [ ! -d "$APP" ]; then
@@ -30,7 +30,7 @@ ln -s /Applications "$STAGING/Applications"
 
 rm -f "$DMG"
 hdiutil create \
-    -volname "GeomWhisper 1.0.1" \
+    -volname "GeomWhisper 1.0.3" \
     -srcfolder "$STAGING" \
     -format UDZO \
     -ov \

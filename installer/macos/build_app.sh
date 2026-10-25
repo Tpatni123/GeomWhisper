@@ -12,7 +12,7 @@ CONTENTS="$APP/Contents"
 MACOS_DIR="$CONTENTS/MacOS"
 RESOURCES_DIR="$CONTENTS/Resources"
 APP_SOURCE="$RESOURCES_DIR/app"
-ZIP_PATH="$DIST_DIR/GeomWhisper-macOS-1.0.1.zip"
+ZIP_PATH="$DIST_DIR/GeomWhisper-macOS-1.0.3.zip"
 
 required_files="global.R install_deps.R server.R ui.R README.md LICENSE CITATION.cff www/speech.js www/styles.css skills/apa.md skills/nature.md images/geomwhisper-upload-workflow.png"
 for relative_path in $required_files; do
@@ -66,7 +66,7 @@ fi
 cat > "$APP_SOURCE/SOURCE_COMMIT.txt" <<EOF
 Repository: $SOURCE_REMOTE
 Commit: $SOURCE_COMMIT
-Version: 1.0.1
+Version: 1.0.3
 EOF
 
 plutil -lint "$CONTENTS/Info.plist" >/dev/null

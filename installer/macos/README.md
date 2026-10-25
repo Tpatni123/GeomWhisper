@@ -4,11 +4,11 @@ This directory contains the files required to build the macOS application bundle
 
 ## Release baseline
 
-- Application version: `1.0.1`
-- Release tag: `v1.0.1`
-- Release commit: `754226ac7f1ed440894cfdca8addae4693925fd9`
+- Application version: `1.0.3`
+- Release tag: `v1.0.3`
 - Minimum macOS version: macOS 11
 - R requirement: R 4.5 (any 4.5.x release; tested with 4.5.3)
+- R packages: exact versions from the Posit Package Manager snapshot set by `GEOMWHISPER_SNAPSHOT_DATE` in `install_deps.R`
 - Supported Mac architectures: Apple Silicon and Intel, with the matching R distribution installed
 
 Each build records its source repository and commit in `GeomWhisper.app/Contents/Resources/app/SOURCE_COMMIT.txt`.
@@ -42,12 +42,12 @@ By default, `build_app.sh` uses the repository root as the application source. T
 ./installer/macos/build_dmg.sh
 ```
 
-For a release, build from the reviewed release tag rather than from an untagged working tree. The expected `v1.0.1` outputs are:
+For a release, build from the reviewed release tag rather than from an untagged working tree. The expected `v1.0.3` outputs are:
 
 ```text
 installer/macos/dist/GeomWhisper.app
-installer/macos/dist/GeomWhisper-macOS-1.0.1.zip
-installer/macos/dist/GeomWhisper-macOS-1.0.1.dmg
+installer/macos/dist/GeomWhisper-macOS-1.0.3.zip
+installer/macos/dist/GeomWhisper-macOS-1.0.3.dmg
 installer/macos/dist/SHA256SUMS.txt
 ```
 
@@ -60,7 +60,7 @@ installer/macos/dist/SHA256SUMS.txt
 3. Open GeomWhisper. On first launch, allow time for its R packages to install in its own library (`~/Library/Application Support/GeomWhisper/R/<R version>/library`), separate from the user's R library.
 4. Select an available hosted model provider or a local Ollama model in the application.
 
-Internet access is required when R packages are missing. Chrome or Edge is recommended for voice input; typed chat can be used in another browser.
+Internet access is required on first launch and on the first launch after an update that changes the package snapshot; GeomWhisper then installs the exact tested package versions. Chrome or Edge is recommended for voice input; typed chat can be used in another browser.
 
 Application logs are written to:
 
@@ -82,8 +82,8 @@ bash -n installer/macos/launcher \
 plutil -lint installer/macos/dist/GeomWhisper.app/Contents/Info.plist
 codesign --verify --deep --strict --verbose=2 \
   installer/macos/dist/GeomWhisper.app
-unzip -tq installer/macos/dist/GeomWhisper-macOS-1.0.1.zip
-hdiutil verify installer/macos/dist/GeomWhisper-macOS-1.0.1.dmg
+unzip -tq installer/macos/dist/GeomWhisper-macOS-1.0.3.zip
+hdiutil verify installer/macos/dist/GeomWhisper-macOS-1.0.3.dmg
 (cd installer/macos/dist && shasum -a 256 -c SHA256SUMS.txt)
 ```
 
@@ -103,15 +103,15 @@ The startup check may install missing R packages. It does not require or use an 
 Publish these generated files as GitHub Release assets:
 
 ```text
-GeomWhisper-macOS-1.0.1.dmg
-GeomWhisper-macOS-1.0.1.zip
+GeomWhisper-macOS-1.0.3.dmg
+GeomWhisper-macOS-1.0.3.zip
 SHA256SUMS.txt
 ```
 
 If the repository continues to track installer binaries, copy the verified DMG beside the Windows installers:
 
 ```bash
-cp installer/macos/dist/GeomWhisper-macOS-1.0.1.dmg installer/
+cp installer/macos/dist/GeomWhisper-macOS-1.0.3.dmg installer/
 ```
 
 Do not commit `installer/macos/dist/`, the unpacked `.app`, user configuration, logs, `.env` files, `.Rhistory`, or `.DS_Store` files.

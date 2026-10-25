@@ -52,7 +52,7 @@ Browser (Shiny UI)
 - Detects whether R 4.5 is installed and, when necessary, offers to
      download and install R 4.5.3 from CRAN.
 - Launches GeomWhisper after installation. On its first launch, the application
-     installs its R packages into its own library
+     installs the exact R package versions it is tested with into its own library
      (`%LOCALAPPDATA%\GeomWhisper\R\<R version>\library`), separate from your
      personal R library; this can take a few minutes and requires internet access.
 
