@@ -131,6 +131,37 @@ citations panel; provider-required attribution may still appear in responses.
 
 ## Local Settings and Code Execution
 
+### Optional Spoken Changes (Browser Speech)
+
+The **Voice output** checkbox in **Chat with Plot** can read successful plot-edit
+responses and statistical change notes aloud using the browser SpeechSynthesis
+API. Speech is off by default. No Python, Piper runtime, account, or separate
+voice-model download is required by the app.
+
+Enable **Voice output**. Speech uses normal speed and 80% playback volume.
+Uncheck it to stop speech. New requests, plot/code/chat changes, microphone
+startup, and disconnection also stop narration. Failed requests and answers
+that do not edit the plot are not narrated.
+
+Only English voices reported as local by the browser are used, preferring its
+default English voice, then US English. No remote voice is selected as a fallback.
+Voice availability, naturalness, and scientific pronunciation vary by OS and
+browser; the sound is not guaranteed to match Piper / Lessac-medium. If no local
+English voice is available, install one in your OS speech settings or try another
+browser. Unsupported or blocked playback shows a brief notification and does
+not prevent plotting or chat. Voice output works independently of voice input.
+
+Narration text is sent to the browser but no audio files or models are generated
+or stored by the app. Local voice output does not make cloud LLM requests or
+browser speech recognition offline. Avoid narrating sensitive identifiers in
+shared spaces. Narration is bounded to 4,000 characters and is not a statistically
+validated description or a screen-reader replacement; inspect the plot, code,
+and warnings, including pronunciation of scientific terms.
+
+Verification: `Rscript tests/tts_smoke.R`, `Rscript tests/offline_smoke.R`,
+`node --check www/speech.js`, and `node tests/speech_smoke.js`. These checks do
+not require Python or an LLM call and do not assess audible voice quality.
+
 Provider settings, including API keys and model selections, are saved as JSON in
 the R user configuration directory so they can be restored on the next launch.
 The file is not encrypted; use an operating-system account you trust and revoke

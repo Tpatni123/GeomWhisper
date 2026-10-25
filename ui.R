@@ -312,6 +312,7 @@ ui <- tagList(
             ),
             uiOutput("web_search_status")
           ),
+          checkboxInput("tts_enabled", "Voice output", value = FALSE),
           shinychat::chat_ui("chat", height = "340px",
                              placeholder = "Ask about the plot or request a change\u2026")
         ),

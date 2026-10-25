@@ -47,6 +47,7 @@ Source: "{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "default.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "setup.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "global.R"; DestDir: "{app}"; Flags: ignoreversion
+Source: "tts.R"; DestDir: "{app}"; Flags: ignoreversion
 Source: "install_deps.R"; DestDir: "{app}"; Flags: ignoreversion
 Source: "server.R"; DestDir: "{app}"; Flags: ignoreversion
 Source: "ui.R"; DestDir: "{app}"; Flags: ignoreversion
