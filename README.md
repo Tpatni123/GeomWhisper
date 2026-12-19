@@ -22,6 +22,7 @@ using the supplied `lung.csv` data and prompts for refining its plot.
 
 ```
 Browser (Shiny UI)
+  ├─ SpeechSynthesis (JS)      ← optional voice output; local English voices
   └─ Web Speech API (JS)       ← optional voice input; Chrome/Edge support
        │ voice transcript
        ▼
@@ -47,7 +48,7 @@ Browser (Shiny UI)
 
 ### 1. Install and launch (Windows)
 
-**Windows:** Run [GeomWhisper-Setup-1.0.2.exe](https://github.com/Tpatni123/GeomWhisper/releases/download/v1.0.2/GeomWhisper-Setup-1.0.2.exe).
+**Windows:** Run [GeomWhisper-Setup-1.0.3.exe](https://github.com/Tpatni123/GeomWhisper/releases/download/v1.0.3/GeomWhisper-Setup-1.0.3.exe).
 
 - Detects whether R 4.5 is installed and, when necessary, offers to
      download and install R 4.5.3 from CRAN.
@@ -181,15 +182,29 @@ your hardware.
 
 ## Reviewer-Friendly Verification
 
-Run the offline smoke test:
+Run the offline checks from the repository root:
 
 ```bash
 Rscript tests/offline_smoke.R
+Rscript tests/tts_smoke.R
+node tests/speech_smoke.js
 ```
 
-This check verifies local helper functions and safe evaluation of valid and
-invalid `ggplot2` code without requiring live API keys. It does not start the
-Shiny interface, record speech, or call an LLM provider.
+`offline_smoke.R` verifies local helper functions, safe evaluation of valid and
+invalid `ggplot2` code, the code diff, statistical-change notes, and that
+individual data values are not shared with the model. `tts_smoke.R` and
+`speech_smoke.js` check narration text and the browser speech integration with
+simulated voices. None of these checks require live API keys, start the Shiny
+interface, record or play speech, or call an LLM provider.
+
+The R checks need the app's packages in your R library. To use the exact pinned
+versions instead, as GitHub Actions does with R 4.5.3, install them into the
+GeomWhisper library first:
+
+```bash
+Rscript --vanilla install_deps.R
+Rscript --vanilla -e "source('install_deps.R'); invisible(use_geomwhisper_library()); source('tests/offline_smoke.R')"
+```
 
 ## Support and Contribution
 
@@ -209,30 +224,42 @@ repo/
 ├── .github/
 │   └── workflows/
 │       ├── draft-pdf.yml        # Manuscript PDF build
-│       └── r-review-checks.yml  # Offline CI smoke test
+│       └── r-review-checks.yml  # CI: pinned packages, offline and speech checks
+├── examples/
+│   ├── lung.csv          # Example dataset
+│   └── lung_example.R    # Example plot script and refinement prompts
+├── images/               # README screenshots
 ├── paper/
 │   ├── images/
 │   │   └── geomwhisper_*.png         # Manuscript figures
 │   ├── paper.md                       # Manuscript source
 │   ├── paper.html                     # Rendered manuscript preview
 │   ├── paper_files/                   # HTML preview assets
-│   └── paper.bib                      # Manuscript bibliography
+│   ├── paper.bib                      # Manuscript bibliography
+│   └── plot_workflow.R                # Workflow figure script
 ├── installer/
-│   └── GeomWhisper-Setup-1.0.0.exe    # Windows installer
+│   ├── GeomWhisper-Setup-1.0.*.exe    # Earlier Windows installers (current: GitHub Releases)
+│   ├── GeomWhisper-macOS-1.0.1.dmg    # macOS installer
+│   └── macos/                         # macOS app and DMG build scripts
 ├── www/
-│   ├── speech.js         # Browser Web Speech API integration
+│   ├── speech.js         # Browser voice input and voice output
 │   └── styles.css        # UI styles
 ├── tests/
-│   └── offline_smoke.R   # Offline helper verification
+│   ├── offline_smoke.R   # Offline helper, diff, and data-privacy checks
+│   ├── tts_smoke.R       # Narration text and session checks
+│   └── speech_smoke.js   # Browser speech checks (Node.js)
 ├── skills/
 │   ├── apa.md            # APA journal style skill
 │   └── nature.md         # Nature journal style skill
 ├── CITATION.cff          # Software citation metadata
 ├── CONTRIBUTING.md       # Contribution and support guidance
 ├── global.R              # Shared config, chat creation, tool definitions
+├── install_deps.R        # Pinned R package snapshot and private library
+├── tts.R                 # Voice output narration text
 ├── LICENSE               # GPL-3.0 license
 ├── ui.R                  # Shiny UI
 ├── server.R              # Shiny server
+├── ggplot Voice Copilot Conv.iss  # Windows installer (Inno Setup) script
 ├── launch.ps1            # Windows PowerShell launcher (R detection, package install)
 ├── start.bat             # Windows launcher entry point
 └── README.md
