@@ -6,17 +6,25 @@ Gemini, and local Ollama models.
 
 ## First Look
 
-![GeomWhisper showing the Dataset file picker and Initial Plot Code R-script picker.](images/geomwhisper-upload-workflow.png)
+In **GeomWhisper v1.0.3**, type or speak a request in **Chat with Plot**. For
+the `mtcars` plot below, try "Add a trend line for each cylinder group."
+**Web search** and **Voice output** are off by default.
 
-Start a project by choosing **Upload File...** in **Dataset** and uploading one
-or more CSV, XLSX, XLS, or RDS files. The first file is available as `user_data`;
-each uploaded file is also available under a valid R variable name derived from
-its filename and shown in the Dataset panel. Then upload an `.R` script in
-**Initial Plot Code** or paste ggplot2 code before asking GeomWhisper to refine
-the visualization.
+![Chat with Plot, Web search and Voice output beside a scatterplot of fuel economy versus vehicle weight, colored by cylinder count.](images/geomwhisper-chat-and-plot.png)
 
-See [examples/lung_example.R](examples/lung_example.R) for a runnable example
-using the supplied `lung.csv` data and prompts for refining its plot.
+### Load a dataset and an R script
+
+1. In **Dataset**, choose **Upload File...** and select one or more CSV, XLSX,
+   XLS, or RDS files. The first file is available as `user_data`. Each file
+   also gets an R variable name based on its filename, shown in **Dataset**.
+2. Open **Initial Plot Code**, upload an `.R` script or paste ggplot2 code,
+   then click **Load Code**.
+
+To try the example below, upload [lung.csv](examples/lung.csv) and
+[lung_example.R](examples/lung_example.R). The script includes prompts for
+refining the plot.
+
+![Dataset and Initial Plot Code with lung.csv and lung_example.R uploaded, and the Load Code and Download Script-Prep Prompt buttons visible.](images/geomwhisper-upload-workflow.png)
 
 ## Architecture
 
